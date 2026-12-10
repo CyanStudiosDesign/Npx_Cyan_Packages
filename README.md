@@ -23,6 +23,7 @@ cyan create backend
 cyan backend start
 cyan backend status
 cyan backend stop
+cyan backend upgrade
 ```
 
 Creation prompts for the first admin email and a masked password. It creates `backend/`, downloads
@@ -61,6 +62,7 @@ backend/
   data/                      # Ignore: persistent state
     installation.json        # Local setup completion; never committed
     postgres/                # Database files (embedded mode)
+    uploads/                 # Local file attachments; included in backups
     runtime/credentials.json # Generated database password and JWT secret
   runtime/                   # Ignore: replaceable runtime files
     bin/                     # cyan-server and cyan-setup
@@ -71,7 +73,7 @@ backend/
 
 Keep `data/` private and persistent. Removing `runtime/` does not erase database records or secrets,
 but stop the backend first. Repeat `cyan create backend` to restore missing runtime files at the
-recorded version; use `--binary-dir` for local builds. Runtime upgrades are not supported yet. A committed
+recorded version; use `--binary-dir` for local builds. Use `cyan backend upgrade` to change versions. A committed
 lock file records installation details; the runtime is not automatically reinstalled by npm.
 Do not copy a live Postgres data directory as a backup: use PostgreSQL backup tools.
 
@@ -86,6 +88,119 @@ Process identity is checked before signalling, so stale tracking does not target
 Use `cyan create backend --mode external` with `GB_EXTERNAL_DSN` set in the environment.
 Provide that environment variable again when starting the backend. DSNs are never persisted into
 project configuration. `.env` files are not automatically loaded by this CLI.
+
+## Standalone backup and restore
+
+```sh
+cyan backend backup
+cyan backend restore --from /absolute/path/backend/backups/<timestamp>-<id>
+```
+
+Both commands accept `--dir`. A running backend is stopped to take a consistent snapshot and restarted
+afterward. A stopped backend stays stopped. Backups contain database state, uploaded files, signing
+secrets, initialization state, configuration, the version lock, and both Go executables. Keep them private.
+Per-file SHA-256 checksums detect corruption before restore takes the current backend offline. Backups
+must be trusted: they contain executable code as well as data. Checksums provide integrity, not provenance.
+
+Restore creates a recovery backup of the current installation before replacing any data. It restores
+the complete data directory, not a merge, and keeps previous backups. Backend/platform and database
+mode must match; embedded Postgres major-version changes require a separate migration. The backup's
+server ports and origins are restored too. `runtime/restore.json` records progress and blocks startup
+after an interrupted/failed restoration until recovered. Restore automatically resumes a server that
+was running; if the restored configuration cannot start, fix its settings and run `backend start`.
+Environment-provided secrets, including SMTP credentials and the external DSN, must be supplied again;
+they are not copied into backup manifests or project configuration.
+
+For external Postgres, install matching PostgreSQL client tools:
+
+```sh
+cyan backend backup --pg-bin /path/to/postgresql/bin
+cyan backend restore --from /path/to/backup --pg-bin /path/to/postgresql/bin
+```
+
+Set `GB_EXTERNAL_DSN` for both commands. `pg_dump` creates a custom-format archive. Restore renders it
+with `pg_restore`, resets the public schema, and applies it through `psql` in one transaction, without
+restoring ownership or grants. This removes collections created after the backup too. Use a dedicated
+database: restoration replaces all objects in its public schema. The target
+database must already exist and the DSN user needs sufficient privileges. Connection details are passed
+through a temporary private libpq service file and removed afterward. They are not placed in command
+arguments. Other applications writing to the same external database must be quiesced separately.
+External backups capture this database and Cyan's local uploads, not cluster roles or other databases.
+Alternatively, backup accepts `--backup-file` with a recent custom-format dump you produced yourself.
+
+Use standalone `backup.json` backups with `backend restore`. Older upgrade-only snapshots retain their
+documented manual recovery procedure. Backups and pre-restore recovery copies are retained until you
+remove them; ensure adequate disk space. Successful embedded and external restoration is covered by
+`npm run test:mvp -- /path/to/built/binaries`, using isolated test databases and a test SMTP server.
+This integration test requires `psql`, `pg_dump`, and `pg_restore` on PATH, or set
+`CYAN_TEST_PG_BIN=/absolute/path/to/postgresql/bin`. The embedded server bundle contains server
+executables only. Successful test installations are cleaned up; failed ones remain for diagnosis.
+
+## Upgrading the backend
+
+```sh
+# Upgrade to the latest published stable GitHub release:
+cyan backend upgrade
+
+# Choose a specific release:
+cyan backend upgrade --backend-version v0.2.0
+
+# Test locally rebuilt binaries before publishing:
+cyan backend upgrade --backend-version v0.2.0 \
+  --binary-dir /absolute/path/Go-Backend/dist/darwin_arm64
+
+# Reinstall a build under the same version, or explicitly retry a failed upgrade:
+cyan backend upgrade --backend-version v0.2.0 --force \
+  --binary-dir /absolute/path/Go-Backend/dist/darwin_arm64
+```
+
+All upgrade commands support `--dir`. Local builds require an explicit version label.
+Without `--force`, the installed version is a no-op. Downgrades are always rejected.
+`cyan update` updates the npm CLI; `cyan backend upgrade` updates an installed Go runtime.
+
+An upgrade performs these steps under the backend operation lock:
+
+1. Validate initialization, current binary hashes, and target version.
+2. Download and verify both target executables (or read explicitly trusted local binaries).
+3. Probe target compatibility without starting a database. A change to embedded Postgres's major
+   version is rejected; that requires a separate database migration.
+4. Stop the server if it was running, including managed Postgres.
+5. Save data, credentials, configuration, old executables, and the old lock file into a private
+   `backups/<timestamp>-<id>/` directory. Embedded data is copied only after Postgres has stopped.
+   Installations using external tablespaces must be backed up and upgraded manually.
+6. Replace both executables and their version lock, then run `cyan-setup --migrate-only`.
+7. Restart and check health if the backend was previously running. A stopped backend stays stopped.
+
+For external Postgres, first take a recent **custom-format** `pg_dump -Fc` backup, quiescing other
+writers as appropriate. Then pass `--backup-file /absolute/path/database.dump`. The CLI checks the
+archive header and preserves a copy; it cannot verify that the dump belongs to this database or
+includes the latest writes. It does not back up or restore the external database automatically.
+See the official [pg_dump documentation](https://www.postgresql.org/docs/current/app-pgdump.html).
+
+Backups are excluded from Git, contain sensitive data, and are retained until you remove them.
+They consume space roughly proportional to the embedded database; no retention policy runs automatically.
+`data/upgrade.json` records upgrade progress; the backup contains its own `upgrade.json` manifest.
+
+### If an upgrade fails
+
+Download and compatibility failures happen before downtime. If a backup or installation fails before
+migrations begin, Cyan attempts to retain/restore the old runtime and resume a previously running server.
+After migrations begin, some changes may have committed: Cyan preserves the target runtime and backup,
+marks the upgrade incomplete, and blocks ordinary `backend start`. It never silently starts old binaries
+against a potentially newer schema. Inspect the logs and retry a corrected build with `--force`.
+`backend status` exposes the incomplete upgrade and backup location.
+
+For manual embedded recovery, ensure both the server and Postgres are stopped. Preserve the failed
+installation for diagnosis, then replace `data/` with the backup's `data/` directory (do not merge),
+restore its `bin/` to `runtime/bin/`, and restore its configuration and lock file together. The snapshot
+excludes the incomplete-upgrade journal, so restoring the entire data directory clears that guard.
+Ensure the restored `data/postgres/` directory belongs to the backend's OS user and has mode `0700`
+(`chmod 700 data/postgres` on macOS/Linux); some directory-copy tools reset permissions.
+Use the same Postgres major version and verify records before resuming writes. External recovery
+requires restoring the dump through PostgreSQL tools and coordinating other clients; it is not automatic.
+
+Target builds must support `cyan-setup --runtime-info` and `--migrate-only`; older binaries without
+the compatibility protocol are rejected before shutdown. Rebuild local targets using the updated Go source.
 
 ## Local development before publishing
 
@@ -117,4 +232,6 @@ npm run test:backend -- /absolute/path/Go-Backend/dist/darwin_arm64
 ```
 
 Lifecycle tests launch temporary loopback servers and verify startup, shutdown, stale process records,
-port conflicts, binary tampering, initialization, and existing UI installation commands.
+port conflicts, binary tampering, initialization, upgrade version selection, backup/restart behavior,
+failed migration recovery, and existing UI installation commands. The optional real-backend smoke test
+also upgrades an embedded database and starts a separate installation restored from its backup.

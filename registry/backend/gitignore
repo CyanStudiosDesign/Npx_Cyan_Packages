@@ -1,4 +1,5 @@
 data/
 runtime/
+backups/
 .env
 .env.*
