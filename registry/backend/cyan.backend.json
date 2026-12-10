@@ -1,0 +1,14 @@
+{
+  "configVersion": 1,
+  "server": {
+    "host": "127.0.0.1",
+    "port": 8080,
+    "allowedOrigins": ["http://localhost:5173", "http://localhost:3000"]
+  },
+  "database": {
+    "mode": "embedded",
+    "port": 5433,
+    "name": "app",
+    "user": "postgres"
+  }
+}
