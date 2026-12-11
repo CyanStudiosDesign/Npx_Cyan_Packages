@@ -1,8 +1,10 @@
 {
-  "name": "cyan-ui-library",
-  "version": "1.0.9",
+  "name": "cyanstudios",
+  "version": "1.0.10",
   "description": "Cyan UI components and self-hosted backend CLI",
   "scripts": {
+    "prepack": "node scripts/bundle-backend.js",
+    "bundle:backend": "node scripts/bundle-backend.js",
     "postinstall": "node scripts/postinstall.js",
     "test": "node --test tests/*.test.js",
     "test:backend": "node tests/backend-smoke.cjs",
@@ -10,15 +12,17 @@
     "test:schema": "node tests/schema-smoke.cjs"
   },
   "bin": {
-    "cyan-ui-library": "bin/index.js",
+    "cyan": "bin/index.js",
+    "cyanstudios": "bin/index.js",
     "cyan-ui": "bin/index.js",
-    "cyan": "bin/index.js"
+    "cyan-ui-library": "bin/index.js"
   },
   "files": [
     "bin",
     "registry",
     "scripts",
-    "lib"
+    "lib",
+    "backend-runtime"
   ],
   "type": "commonjs",
   "dependencies": {
@@ -31,5 +35,8 @@
   },
   "engines": {
     "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

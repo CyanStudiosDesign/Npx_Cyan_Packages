@@ -10,7 +10,7 @@ const reset = "\x1b[0m";
 const width = 76;
 
 printBox([
-  `${bold}${cyanBright}CYAN UI LIBRARY${reset}`,
+  `${bold}${cyanBright}CYAN STUDIOS${reset}`,
   "",
   `${whiteBright}Pre-built React and Next.js components, copied into your app.${reset}`,
   `${gray}Install one component, a full group, or the whole component registry.${reset}`,
@@ -23,11 +23,15 @@ printBox([
   `${cyanBright}cyan add ui${reset}                 ${gray}Add only UI components${reset}`,
   `${cyanBright}cyan add components${reset}         ${gray}Add everything${reset}`,
   "",
-  `${bold}${whiteBright}NPX usage${reset}`,
-  `${cyanBright}npx cyan-ui-library list${reset}`,
-  `${cyanBright}npx cyan-ui-library add accordion${reset}`,
+  `${bold}${whiteBright}Backend${reset}`,
+  `${cyanBright}cyan create backend${reset}         ${gray}Create a self-hosted backend${reset}`,
+  `${cyanBright}cyan backend start${reset}          ${gray}Start your backend and dashboard${reset}`,
   "",
-  `${gray}Shortcuts available after global install: cyan, cyan-ui, cyan-ui-library.${reset}`,
+  `${bold}${whiteBright}NPX usage${reset}`,
+  `${cyanBright}npx cyanstudios list${reset}`,
+  `${cyanBright}npx cyanstudios add accordion${reset}`,
+  "",
+  `${gray}Commands after global install: cyan, cyanstudios (legacy UI aliases supported).${reset}`,
 ]);
 
 function printBox(lines) {

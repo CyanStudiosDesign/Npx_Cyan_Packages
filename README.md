@@ -3,15 +3,37 @@
 Install UI source components and manage a self-hosted Go backend from the same CLI.
 Requires Node.js 22 or newer. Backend runtime v1 supports macOS and Linux, on amd64 and arm64.
 
+## Installation
+
+```sh
+npm install cyanstudios
+npx cyan create backend
+```
+
+For a global `cyan` command:
+
+```sh
+npm install -g cyanstudios
+cyan create backend
+```
+
+Without a permanent install, run `npx cyanstudios create backend`.
+Requires Node.js 22 or newer. Installing the CLI does not start a backend or modify
+an existing backend installation.
+
+If migrating from the previous globally installed `cyan-ui-library` package, run
+`npm uninstall -g cyan-ui-library` before installing `cyanstudios` globally to avoid
+conflicting command links.
+
 ## UI commands
 
 ```sh
-npx cyan-ui-library init
-npx cyan-ui-library list
-npx cyan-ui-library add button
+npx cyanstudios init
+npx cyanstudios list
+npx cyanstudios add button
 ```
 
-Existing `cyan`, `cyan-ui`, and `cyan-ui-library` executable names remain supported.
+The primary command is `cyan`; `cyanstudios`, `cyan-ui`, and `cyan-ui-library` executable aliases are also available.
 `cyan create` without a target still initializes UI configuration.
 
 ## Backend commands
@@ -26,13 +48,14 @@ cyan backend stop
 cyan backend upgrade
 ```
 
-Creation prompts for the first admin email and a masked password. It creates `backend/`, downloads
-the pinned `v0.1.0` backend release, checks its SHA-256 checksums, initializes Postgres, and creates
+Creation prompts for the first admin email and a masked password. It creates `backend/`, installs
+the bundled `v0.1.1` backend (including its dashboard), verifies SHA-256 checksums, initializes Postgres, and creates
 the admin account. A failed or cancelled setup can be resumed by repeating the command. Existing
 configuration and data are preserved. `create` does not upgrade an initialized backend.
 
-**Release prerequisite:** the backend's `v0.1.0` release assets must be published before default
-downloads work. Until then use the local build workflow below. Nothing is downloaded on npm install.
+The npm package includes compressed backend binaries for macOS/Linux on amd64/arm64. Default
+creation does not require a GitHub backend release. Other explicit backend versions are downloaded
+from GitHub with checksum verification. Nothing is downloaded on npm install.
 
 Start runs in the background and waits for database health. The dashboard and API share
 `http://127.0.0.1:8080` by default. Initial Postgres download needs an internet connection.
@@ -312,3 +335,25 @@ Additional runtime settings can be set with the environment manager:
 General project settings and extension enable/configuration are available in the
 dashboard Settings page. Custom route development is documented in Go-Backend's
 RELEASING.md and examples/custom-server/main.go.
+
+## Publishing the CLI with the current backend
+
+Keep `Npx_Cyan_Packages/` and `Go-Backend/` beside each other. Install dependencies
+in both the CLI and `Go-Backend/dashboard/` first. Node.js and Go are required to publish.
+
+```sh
+cd Npx_Cyan_Packages
+npm pack      # Builds dashboard and all four backend targets; produces a reviewable tarball
+npm publish   # Publishes cyanstudios; rebuilds the backend automatically
+```
+
+The `prepack` hook rebuilds the sibling backend and packages eight compressed binaries
+plus a SHA-256 manifest in `backend-runtime/`. It fails if the source or build tools are
+missing. Do not bypass scripts when packing/publishing. No running backend or user data
+is included. Change `DEFAULT_VERSION` in `lib/backend/config.js` for every backend release;
+never reuse a version for different code. Bump the npm package version separately.
+
+The dashboard is embedded into `cyan-server`; end users need neither Go nor a dashboard
+build step. Existing installations keep their runtime until `cyan backend upgrade` is run.
+That command prefers newer stable GitHub releases, uses the bundled version when it is
+newer, and falls back to the bundle if GitHub is unavailable.
