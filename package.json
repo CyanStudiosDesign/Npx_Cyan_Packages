@@ -6,7 +6,8 @@
     "postinstall": "node scripts/postinstall.js",
     "test": "node --test tests/*.test.js",
     "test:backend": "node tests/backend-smoke.cjs",
-    "test:mvp": "node tests/mvp-smoke.cjs"
+    "test:mvp": "node tests/mvp-smoke.cjs",
+    "test:schema": "node tests/schema-smoke.cjs"
   },
   "bin": {
     "cyan-ui-library": "bin/index.js",

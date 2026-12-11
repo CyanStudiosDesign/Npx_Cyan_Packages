@@ -87,7 +87,7 @@ Process identity is checked before signalling, so stale tracking does not target
 
 Use `cyan create backend --mode external` with `GB_EXTERNAL_DSN` set in the environment.
 Provide that environment variable again when starting the backend. DSNs are never persisted into
-project configuration. `.env` files are not automatically loaded by this CLI.
+project configuration. The CLI loads the backend’s private `.env` file; process environment values take precedence.
 
 ## Standalone backup and restore
 
@@ -235,3 +235,80 @@ Lifecycle tests launch temporary loopback servers and verify startup, shutdown, 
 port conflicts, binary tampering, initialization, upgrade version selection, backup/restart behavior,
 failed migration recovery, and existing UI installation commands. The optional real-backend smoke test
 also upgrades an embedded database and starts a separate installation restored from its backup.
+
+### Environment, diagnostics, and schema workflow
+
+```sh
+cyan backend doctor
+cyan backend doctor --json
+cyan backend env set GB_API_RATE_LIMIT 300
+cyan backend env get GB_API_RATE_LIMIT
+cyan backend env list
+cyan backend env unset GB_API_RATE_LIMIT
+```
+
+Environment commands manage the backend's private `.env` file (mode 600). Values
+are parsed without executing commands or expanding variables. Process environment
+overrides `.env`; both override matching `cyan.backend.json` network/database
+settings. `env get` prints a value explicitly; `env list` masks values. Restart the
+backend after changes. Managed data/runtime paths and instance IDs cannot be set
+with the manager. `.env` is excluded from source control and backups; retain your
+external credentials separately when moving to a different machine.
+
+Useful values include `GB_HOST`, `GB_PORT`, `GB_ALLOWED_ORIGINS`, `GB_MODE`,
+`GB_EXTERNAL_DSN`, `GB_PG_PORT`, `GB_PG_DATABASE`, `GB_PG_USER`, SMTP settings,
+`GB_API_RATE_LIMIT` (300), `GB_AUTH_RATE_LIMIT` (30), and
+`GB_RATE_LIMIT_WINDOW_SECONDS` (60). Rate counts of zero disable the corresponding
+limiter. Existing embedded database names/users are initialized once; changing
+these settings does not rename an existing database or user.
+
+Doctor is read-only. It checks configuration, Node version, binary checksums,
+setup state, private environment permissions, lifecycle journals, process health,
+and listening port availability when stopped. A stopped server is normal.
+External connection presence is checked while stopped; server health checks live
+database connectivity when running. Errors set a nonzero exit code; warnings do
+not. It does not alter or repair a database.
+
+```sh
+# Running server required; the password is prompted interactively, or set
+# CYAN_ADMIN_PASSWORD for automation. Never store admin passwords in source control.
+cyan backend schema export --admin-email admin@example.com --out cyan.schema.json
+# Edit the JSON and commit it alongside your application.
+cyan backend schema diff --admin-email admin@example.com --file cyan.schema.json
+cyan backend backup
+cyan backend schema apply --admin-email admin@example.com --file cyan.schema.json
+# For intentional drops/type changes, inspect diff and pass --allow-destructive.
+```
+
+Schema commands authenticate as an admin. `CYAN_ADMIN_EMAIL` can replace the email
+flag. Export excludes records and secrets, includes columns/defaults, file settings,
+constraints, indexes, collection rules and field permissions. Apply uses a database
+transaction and checks the diff's current hash before applying. The input is the
+complete collection schema: removing entries means removal, and renames should use
+the dashboard before exporting. Unsupported advanced SQL features produce warnings
+and block apply. Use `--force` only to overwrite an existing export file. Every
+command supports `--dir` for a specific installation.
+
+### Signing-key rotation
+
+```sh
+cyan backend secrets rotate
+# External database: optionally --pg-bin /path/to/postgres/tools
+```
+
+Requires the new runtime (`secretRotation: 1` in its compatibility probe). The
+command locks the installation, stops a running server, creates a complete recovery
+backup, atomically replaces the managed JWT signing key, and restores the previous
+running/stopped state. On startup the server invalidates prior app access/refresh
+sessions and legacy collection sessions. Dashboard admin cookie sessions are
+independent. The key is never printed. Keep recovery backups private: they contain
+old secrets. For an externally managed `GB_JWT_SECRET`, rotate that value and
+restart instead; managed rotation refuses an active override. Database and SMTP
+password rotation remain managed by their respective providers.
+
+Additional runtime settings can be set with the environment manager:
+`GB_DB_MAX_OPEN=20`, `GB_DB_MAX_IDLE=5`, `GB_DB_LIFETIME=30m`,
+`GB_DB_IDLE_TIME=5m`, and `GB_REFRESH_TTL=720h`. Restart after changing them.
+General project settings and extension enable/configuration are available in the
+dashboard Settings page. Custom route development is documented in Go-Backend's
+RELEASING.md and examples/custom-server/main.go.
