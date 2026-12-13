@@ -110,11 +110,11 @@ test('latest release resolves automatically and migrates from verified remote ar
   const previousFetch = global.fetch;
   global.fetch = async url => {
     const filename = String(url).split('/').pop();
-    if (filename === 'latest') return Response.json({ tag_name: 'v0.2.0' });
+    if (filename === 'latest') return Response.json({ tag_name: 'v99.0.0' });
     if (filename === 'SHA256SUMS') return new Response(sums);
     return new Response(files.get(filename), { status: files.has(filename) ? 200 : 404 });
   };
-  try { assert.equal((await upgrade(root, config, { log() {} })).version, 'v0.2.0'); }
+  try { assert.equal((await upgrade(root, config, { log() {} })).version, 'v99.0.0'); }
   finally { global.fetch = previousFetch; }
   assert.equal(verify(root).source, 'github-release');
 });

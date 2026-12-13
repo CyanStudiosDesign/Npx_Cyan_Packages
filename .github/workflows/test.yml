@@ -17,3 +17,35 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm test
       - run: npm pack --dry-run
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: cli
+      - uses: actions/checkout@v4
+        with:
+          repository: CyanStudiosDesign/Go-Backend
+          path: backend-source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: cli/package-lock.json
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend-source/go.mod
+      - run: npm ci --ignore-scripts
+        working-directory: cli
+      - run: npm ci
+        working-directory: backend-source/dashboard
+      - run: node scripts/release.mjs
+        working-directory: backend-source
+      - run: node --test tests/backend-download.test.js
+        working-directory: cli
+      - run: npm run test:windows
+        working-directory: cli
+        env:
+          CYAN_TEST_BINARY_DIR: ${{ github.workspace }}/backend-source/dist/windows_amd64

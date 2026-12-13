@@ -1,7 +1,7 @@
 # Cyan CLI
 
 Install UI source components and manage a self-hosted Go backend from the same CLI.
-Requires Node.js 22 or newer. Backend runtime v1 supports macOS and Linux, on amd64 and arm64.
+Requires Node.js 22 or newer. Backend supports macOS/Linux x64 and arm64, plus Windows x64. Windows ARM users can use x64 Node under emulation or WSL2; there is no native Windows ARM release.
 
 ## Installation
 
@@ -49,13 +49,17 @@ cyan backend upgrade
 ```
 
 Creation prompts for the first admin email and a masked password. It creates `backend/`, installs
-the bundled `v0.1.1` backend (including its dashboard), verifies SHA-256 checksums, initializes Postgres, and creates
+the latest stable backend downloaded from GitHub Releases (including its dashboard), verifies SHA-256 checksums, initializes Postgres, and creates
 the admin account. A failed or cancelled setup can be resumed by repeating the command. Existing
 configuration and data are preserved. `create` does not upgrade an initialized backend.
 
-The npm package includes compressed backend binaries for macOS/Linux on amd64/arm64. Default
-creation does not require a GitHub backend release. Other explicit backend versions are downloaded
-from GitHub with checksum verification. Nothing is downloaded on npm install.
+The npm package contains CLI code and the UI registry, with no backend binaries. Nothing is
+downloaded during npm install. `cyan create backend` downloads SHA256SUMS and only the matching
+server/setup pair from the resolved version under https://github.com/CyanStudiosDesign/Go-Backend/releases/download/.
+Both files are verified before installation. An unpublished release or missing platform artifact
+produces an actionable error and preserves any existing runtime. Internet access is required for
+creation and upgrades; already installed backends start/stop offline. Local `--binary-dir` builds
+remain available for offline/custom installations (use .exe files on Windows).
 
 Start runs in the background and waits for database health. The dashboard and API share
 `http://127.0.0.1:8080` by default. Initial Postgres download needs an internet connection.
@@ -166,14 +170,14 @@ executables only. Successful test installations are cleaned up; failed ones rema
 cyan backend upgrade
 
 # Choose a specific release:
-cyan backend upgrade --backend-version v0.2.0
+cyan backend upgrade --backend-version v0.4.1
 
 # Test locally rebuilt binaries before publishing:
-cyan backend upgrade --backend-version v0.2.0 \
+cyan backend upgrade --backend-version v0.4.1 \
   --binary-dir /absolute/path/Go-Backend/dist/darwin_arm64
 
 # Reinstall a build under the same version, or explicitly retry a failed upgrade:
-cyan backend upgrade --backend-version v0.2.0 --force \
+cyan backend upgrade --backend-version v0.4.1 --force \
   --binary-dir /absolute/path/Go-Backend/dist/darwin_arm64
 ```
 
@@ -336,24 +340,33 @@ General project settings and extension enable/configuration are available in the
 dashboard Settings page. Custom route development is documented in Go-Backend's
 RELEASING.md and examples/custom-server/main.go.
 
-## Publishing the CLI with the current backend
+## Publishing backend and CLI independently
 
-Keep `Npx_Cyan_Packages/` and `Go-Backend/` beside each other. Install dependencies
-in both the CLI and `Go-Backend/dashboard/` first. Node.js and Go are required to publish.
+Backend/dashboard changes are published as GitHub Releases. CLI/UI-registry changes are published
+to npm. The backend build requires Go and dashboard dependencies; npm packing requires only the CLI
+checkout and its dependencies. Nothing rebuilds or embeds the backend during npm pack/publish.
 
-```sh
-cd Npx_Cyan_Packages
-npm pack      # Builds dashboard and all four backend targets; produces a reviewable tarball
-npm publish   # Publishes cyanstudios; rebuilds the backend automatically
-```
+1. In Go-Backend, commit the backend/dashboard changes and push them. Build/check with
+   `npm ci` in dashboard, then `GOCACHE=/tmp/cyan-go-build node scripts/release.mjs --all`
+   on macOS/Linux (omit the cache override on Windows). This produces ten executables for five
+   targets, plus SHA256SUMS, in dist/assets. The dashboard is embedded in each server executable.
+2. Push a fresh backend tag, currently `v0.4.1`. The backend release workflow builds all targets,
+   verifies the Windows runtime natively, then publishes the binaries/checksums to GitHub Releases.
+   Manual workflow runs validate/upload artifacts without publishing. Never reuse a published tag
+   for changed code. Verify release assets exist before publishing the CLI, especially the new Windows assets.
+3. For CLI changes, bump package.json/package-lock.json, run npm test, then npm pack. Backend-only
+   releases need no CLI version change. DEFAULT_VERSION only labels unversioned local --binary-dir builds;
+   supply --backend-version explicitly for your custom builds.
+4. Inspect the generated tarball, then publish that exact file: `npm publish ./cyanstudios-1.0.14.tgz`.
 
-The `prepack` hook rebuilds the sibling backend and packages eight compressed binaries
-plus a SHA-256 manifest in `backend-runtime/`. It fails if the source or build tools are
-missing. Do not bypass scripts when packing/publishing. No running backend or user data
-is included. Change `DEFAULT_VERSION` in `lib/backend/config.js` for every backend release;
-never reuse a version for different code. Bump the npm package version separately.
+The package can be packed without a Go checkout or build tools. Existing projects keep their runtime
+until `cyan backend upgrade`. That command queries GitHub's latest stable release; use
+`--backend-version vX.Y.Z` to pin an explicit target. GitHub failures do not silently select an older
+local bundle. Upgrades download/check the new pair before stopping or migrating the installation.
+A dashboard-only release therefore needs no CLI republish for existing users to upgrade.
 
-The dashboard is embedded into `cyan-server`; end users need neither Go nor a dashboard
-build step. Existing installations keep their runtime until `cyan backend upgrade` is run.
-That command prefers newer stable GitHub releases, uses the bundled version when it is
-newer, and falls back to the bundle if GitHub is unavailable.
+Windows uses PowerShell Get-CimInstance to verify process identity and a per-instance authenticated,
+loopback-only shutdown request so embedded Postgres exits cleanly. Do not replace this with taskkill
+or Node's forceful Windows SIGTERM. Native Windows CI checks installation, start/status/stop,
+upgrade/restart and backups. Backups restore only to the same OS/architecture; cross-platform moves
+require logical PostgreSQL export/import and separately copying uploads/configuration.
