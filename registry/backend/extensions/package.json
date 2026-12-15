@@ -1,0 +1,14 @@
+{
+  "name": "harbour-project",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "cyan backend dev",
+    "build": "cyan backend build",
+    "start": "cyan backend start",
+    "types": "cyan backend types"
+  },
+  "devDependencies": {
+    "@cyanstudios/sdk": "^0.5.0"
+  }
+}

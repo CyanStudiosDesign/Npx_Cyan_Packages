@@ -370,3 +370,55 @@ loopback-only shutdown request so embedded Postgres exits cleanly. Do not replac
 or Node's forceful Windows SIGTERM. Native Windows CI checks installation, start/status/stop,
 upgrade/restart and backups. Backups restore only to the same OS/architecture; cross-platform moves
 require logical PostgreSQL export/import and separately copying uploads/configuration.
+
+
+## Project code: TypeScript and JavaScript
+
+CLI 1.1.0 and Harbour v0.5.0 introduce project extensions API v1. Publish the
+matching backend release and SDK 0.5.0 before distributing this CLI version.
+The CLI still downloads only the runtime for the user's platform; it does not
+bundle Go executables. Node 22 or newer runs the CLI and TypeScript compiler.
+
+```sh
+cyan create backend
+cd backend
+cyan backend dev
+# Edit functions/hello.ts, then visit /api/custom/project/hello.
+cyan backend types                    # Authenticate as admin; refresh schema types.
+cyan backend build                    # Typecheck and bundle project extensions.
+cyan backend start --no-build         # Start previously compiled production code.
+cyan backend stop
+```
+
+New projects include `functions/` for routes, `hooks/` for CRUD/auth hooks,
+`jobs/` for background task handlers, `lib/` for shared project logic, and
+`generated/` for server API declarations and schema-derived collection types.
+`AGENTS.md` and `docs/extensions.md` describe the contracts for people and agents.
+The compiled manifest and bundles live in `.harbour/extensions/`. Keep your
+source in Git; deploy the compiled directory with your project when using
+`--no-build`. Ordinary `start` builds first. Dev mode watches, typechecks,
+bundles and reloads without restarting Postgres. Failed builds/reloads retain
+the last valid in-memory generation. Ctrl+C gracefully stops the dev instance.
+
+Existing projects opt in with `cyan backend extensions init` after upgrading
+to an extensions-compatible backend. Scaffolding never overwrites existing files.
+Offline schema types can be generated with `cyan backend types --file schema.json`.
+Online generation uses admin authentication and also includes relationship metadata.
+
+Import helpers from `@cyanstudios/sdk/server`. The scaffold includes a pinned
+local declaration snapshot, so compiling does not need an npm registry request.
+This embedded runtime supports project-relative imports and that server entrypoint;
+it does not provide Node APIs, arbitrary npm dependencies, timers or fetch.
+Use durable jobs/integrations for external side effects. Scripts are trusted
+administrator code, not a sandbox for untrusted tenants.
+
+Custom routes default to admin-only. Explicit user/public modes are available;
+ordinary record calls enforce the caller's existing permissions, validation,
+field protections and audit pipeline. `ctx.asSystem()` is an explicit privileged
+escape hatch; use it only after checking the business authorization requirements.
+Before hooks share the original SQL transaction. Use a database pool of at least
+four connections for before/auth hooks that access record metadata.
+
+Runtime upgrades preserve project source and generated files outside runtime/bin,
+and reject incompatible compiled extension API versions before stopping the server.
+Data backups do not replace a separate Git/deployment backup of project code.

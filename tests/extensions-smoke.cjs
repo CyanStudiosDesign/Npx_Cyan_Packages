@@ -1,0 +1,21 @@
+// Config argument: private JSON {root, env}, with disposable random credentials.
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{spawn}=require('node:child_process');
+const {root,env:vars}=JSON.parse(fs.readFileSync(process.argv[2],'utf8')),env={...process.env,...vars},binaryDir=process.argv[3],cli=path.resolve(__dirname,'../bin/index.js');
+if(!binaryDir)throw Error('Pass private config JSON and local binary directory.');
+function run(args){return new Promise((resolve,reject)=>{const p=spawn(process.execPath,[cli,...args,'--dir',root],{env,stdio:'inherit'});p.on('error',reject);p.on('exit',code=>code===0?resolve():reject(Error('CLI exit '+code)))})}
+let cookie='';const base='http://127.0.0.1:'+env.GB_PORT;
+async function request(route,body,expected=200){const r=await fetch(base+route,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json',...(cookie?{Cookie:cookie}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});const text=await r.text();assert.equal(r.status,expected,route+': '+text);return text?JSON.parse(text):null}
+(async()=>{try{
+await run(['create','backend','--binary-dir',binaryDir,'--backend-version','v0.5.0','--admin-email','project@example.com']);await run(['backend','start']);assert.match((await request('/api/custom/project/hello')).message,/Hello/);
+const login=await fetch(base+'/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:'project@example.com',password:env.CYAN_ADMIN_PASSWORD})});assert.equal(login.status,200);cookie=login.headers.get('set-cookie').split(';')[0];
+for(const name of ['notes','markers']) { const existing=await fetch(base+'/api/'+name,{headers:{Cookie:cookie}});if(existing.status===404)await request('/tables',{name,columns:[{name:'title',type:'TEXT'}]},201);else assert.equal(existing.status,200); }
+fs.writeFileSync(path.join(root,'hooks/notes.ts'),`import {defineHook} from '@cyanstudios/sdk/server';export default defineHook({collection:'notes',event:'beforeCreate',handler(ctx,event){ctx.asSystem().records.create('markers',{title:'before'});event.values.title=String(event.values.title).trim();if(event.values.title==='reject')ctx.fail(422,'rejected');}});`);
+fs.writeFileSync(path.join(root,'functions/write.ts'),`import {defineRoute} from '@cyanstudios/sdk/server';export default defineRoute({method:'POST',path:'/write',handler(ctx){const input=ctx.request.json<{title:string,fail?:boolean}>();const row=ctx.records.create('notes',{title:input.title});const read=ctx.records.get('notes',row.id);if(input.fail)ctx.fail(422,'rollback');return ctx.json(read);}});`);
+await run(['backend','build']);const {reload}=require('../lib/backend/dev');await reload(root);
+assert.equal((await request('/api/custom/project/write',{title:'  trimmed  '})).title,'trimmed');assert.equal((await request('/api/markers')).length,1);
+await request('/api/custom/project/write',{title:'reject'},400);await request('/api/custom/project/write',{title:'rollback',fail:true},422);assert.equal((await request('/api/notes')).length,1);assert.equal((await request('/api/markers')).length,1);
+await run(['backend','types','--admin-email','project@example.com']);assert.match(fs.readFileSync(path.join(root,'generated/database.d.ts'),'utf8'),/notes/);
+fs.writeFileSync(path.join(root,'functions/hello.ts'),`import {defineRoute} from '@cyanstudios/sdk/server';export default defineRoute({method:'GET',path:'/hello',auth:'public',handler(ctx){return ctx.json({message:'reloaded'})}});`);await run(['backend','build']);await reload(root);assert.equal((await request('/api/custom/project/hello')).message,'reloaded');
+const file=path.join(root,'.harbour/extensions/manifest.json'),original=fs.readFileSync(file),bad=JSON.parse(original);bad.entries[0].sha256='0'.repeat(64);fs.writeFileSync(file,JSON.stringify(bad));await assert.rejects(reload(root));assert.equal((await request('/api/custom/project/hello')).message,'reloaded');fs.writeFileSync(file,original);
+console.log('PASS: scaffold, compile, SQL read-your-writes, hook edits, rollback, schema types, reload and last-good generation.');
+}finally{await run(['backend','stop'])}})().catch(e=>{console.error(e);process.exitCode=1});

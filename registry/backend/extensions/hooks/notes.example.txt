@@ -1,0 +1,17 @@
+Rename to notes.ts after creating a notes collection, and regenerate database types.
+
+import { defineHook } from '@cyanstudios/sdk/server';
+
+export default defineHook({
+  collection: 'notes',
+  event: 'beforeCreate',
+  handler(ctx, event) {
+    if (typeof event.values.title !== 'string' || !event.values.title.trim()) {
+      ctx.fail(400, 'A note needs a title.');
+    }
+    event.values.title = event.values.title.trim();
+  },
+});
+
+This hook shares the original record transaction. Throwing rolls back the operation.
+Use ctx.jobs.enqueue(integrationId, payload) for durable external side effects.
