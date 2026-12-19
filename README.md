@@ -422,3 +422,49 @@ four connections for before/auth hooks that access record metadata.
 Runtime upgrades preserve project source and generated files outside runtime/bin,
 and reject incompatible compiled extension API versions before stopping the server.
 Data backups do not replace a separate Git/deployment backup of project code.
+
+## Named backends
+
+Use `cyan create backend` in a terminal for the wizard or `cyan create backend shop`
+with setup flags in scripts. Named installations save their HTTP and embedded
+PostgreSQL ports in `cyan.backend.json`. Starting one does not reassign its ports.
+A port already in use must be freed or changed in the config.
+
+```sh
+cyan backend start shop
+cyan backend list --running
+cyan backend status shop
+cyan backend stop shop
+```
+
+Use `cyan backend register shop --dir ./shop` to register an existing installation
+or relink a moved project. `cyan backend unregister shop` forgets a missing
+registration. Each project has its own directory and data.
+
+Supported runtimes can route `web.shop.localhost` and `api.shop.localhost` through
+the loopback Go proxy. If port 80 is unavailable, start prints direct URLs.
+When configuring the SDK, use the origin of the printed API URL since the SDK
+adds its own `/api` path.
+
+## Admin recovery
+
+```sh
+cyan backend admin list --project shop
+cyan backend admin set-email --project shop --id 1 --email owner@example.com
+cyan backend admin reset-password --project shop --id 1
+```
+
+An operator with shell access and access to the project database can recover a
+dashboard administrator. Protect the project directory, database credentials,
+and shell accounts accordingly. The installed setup binary applies password
+policy and hashing. For scripts use `--stdin` or set `CYAN_ADMIN_PASSWORD` through
+your secret manager. Credential changes are audited in `cyan_audit`; password
+resets revoke the admin's existing sessions. Embedded PostgreSQL is reused if
+Harbour is running, or briefly started and stopped under the project's lock.
+
+## npm releases
+
+Bump the package and lockfile version in a release commit. The npm workflow
+tests, packs and installs the archive, then publishes the new version on a
+push to main. Configure the npm package's GitHub Actions trusted publisher to
+point to this repository and `npm-release.yml`.
